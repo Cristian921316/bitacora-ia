@@ -132,18 +132,16 @@ Pruebas: `pip install -r requirements-dev.txt && pytest`.
   residente puede seguir anunciando visitas. Un número que no está en la lista nunca recibe el resumen.
 - En producción: agregar `ADMIN_TELEFONOS` al `.env` del servidor y `docker compose up -d`.
 
-## Estado de ramas y despliegue (actualizado 2026-11-11)
-- `main` (GitHub, repo PÚBLICO) incluye el piloto, el paquete de despliegue y el PR #3 (importador relajado, edición en línea, migración 0005,
-  visita sin aviso con casa/mora/búsqueda tolerante, resumen por WhatsApp para admins). 97 pruebas pasan. `serverRun.txt` NUNCA se sube.
-- **PRODUCCIÓN YA DESPLEGADA con el PR #3**, con dominio propio (subdominio `bitacora.` de un dominio en Hostinger, registro A → IP del droplet;
-  el dominio concreto va solo en el `.env` del servidor, no en el repo público). WhatsApp re-vinculado con QR nuevo y funcionando;
-  `ADMIN_TELEFONOS` configurado y probado. El dominio `sslip.io` se dejó porque algunos equipos lo bloqueaban.
-- Para futuras actualizaciones: `./scripts/respaldo.sh` → `git pull` → `docker compose up -d --build` → `docker compose ps` y logs →
-  `./scripts/whatsapp.sh estado`. Cambiar de dominio = editar `DOMINIO` en el `.env` + `docker compose up -d` (los usuarios deben volver a entrar).
-  Reversa: `git checkout <commit_anterior>` + `docker compose up -d --build`; si hubo migración, restaurar el respaldo previo.
-- Producción: droplet DigitalOcean NYC (ya a 4 GB), SQLite en el volumen `app_data`.
-- Sin hacer aún: cargar la lista real en producción («Revisar archivo» y confirmar, con respaldo antes), respaldo nocturno (cron),
-  subir a 4 GB, endurecer SSH, borrar ADMIN_PASSWORD del .env, monitor externo de /salud, snapshots del proveedor.
+## Estado de ramas y despliegue (actualizado 2026-11-30)
+- **Producción corre la rama `celular2-alias`** (último commit ce25f69, migración 0007, 101 pruebas). Contiene a `whapi-directo` y está
+  6+ commits por delante de `main`: **falta PR y merge a `main`** (el repo es PÚBLICO). `serverRun.txt` NUNCA se sube.
+- Probado por el usuario en producción (2026-11-23): Whapi, celular 2 + alias, exportar Excel, botón Llamar con auditoría, listas de visitas.
+- Dominio propio (el nombre va solo en el `.env` del servidor). Droplet DigitalOcean NYC 4 GB; solo `caddy` + `app`; SQLite en el volumen `app_data`.
+- Actualizar: `./scripts/respaldo.sh` → `git pull` → `docker compose up -d --build` → `docker compose ps` y logs → `./scripts/whatsapp.sh estado`.
+  Reversa: `git checkout <commit_anterior>` + `docker compose up -d --build`; si hubo migración, restaurar el respaldo previo (`scripts/restaurar.sh`).
+- Pendiente: respaldo nocturno con cron (+ copia fuera del servidor), PR a `main`, limpiar imágenes/volúmenes Docker viejos (~2.8 GB) y
+  `EVOLUTION_*` del `.env`, borrar `ADMIN_PASSWORD` del `.env`, endurecer SSH, monitor externo de `/salud`, snapshots; ideas: botón Llamar
+  por cada número del residente, búsqueda por nombre, fecha de la visita («mañana»), resumen diario automático.
 
 ## Entorno local y precauciones
 - La base local (`bitacora.db`) tiene la lista REAL (784 residentes, 467 con celular) y, si se vincula WhatsApp en local, necesita un túnel público para el webhook de Whapi (o se prueba con curl):
