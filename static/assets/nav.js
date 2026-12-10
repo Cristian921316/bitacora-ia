@@ -23,6 +23,7 @@
     ['/garita', '🛡️ Garita'],
     ['/reporte', '📋 Reporte'],
     ['/residentes', '👥 Residentes'],
+    ['/cortes', '📅 Cortes'],
     ['/usuarios', '🔑 Usuarios'],
     ['/configuracion', '⚙️ Configuración'],
   ];

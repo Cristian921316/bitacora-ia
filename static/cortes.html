@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cortes · Bitácora</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen">
+  <script src="/assets/nav.js"></script>
+
+  <main class="max-w-5xl mx-auto p-4 space-y-6">
+    <div class="flex flex-wrap items-center gap-3">
+      <h1 class="text-xl font-bold">📅 Cortes de pagos</h1>
+      <span class="ml-auto flex gap-2">
+        <a href="/api/cortes/plantilla.xlsx" class="px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-sm font-semibold">⬇ Plantilla vacía</a>
+        <a href="/api/cortes/plantilla.xlsx?con_casas=1" class="px-3 py-2 rounded-lg bg-green-600 hover:bg-green-500 text-sm font-semibold">⬇ Plantilla con todas las casas</a>
+      </span>
+    </div>
+
+    <section class="bg-slate-800 border border-slate-700 rounded-xl p-4 space-y-4">
+      <p class="text-sm text-slate-300">Sube el Excel con <b>solo las casas que están al día</b> (columnas Mz, Villa y Dpto). Las que no vengan quedarán en <b>impago</b>.
+        Cada mes se sube <b>una sola vez</b>.</p>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
+        <label class="text-xs text-slate-400">Año
+          <select id="anio" class="block w-full mt-1 rounded bg-slate-900 border border-slate-600 px-3 py-2 text-sm text-slate-100"></select>
+        </label>
+        <label class="text-xs text-slate-400">Mes del corte
+          <select id="mes" class="block w-full mt-1 rounded bg-slate-900 border border-slate-600 px-3 py-2 text-sm text-slate-100"></select>
+        </label>
+        <label class="text-xs text-slate-400 col-span-2">Archivo Excel (.xlsx)
+          <input id="archivo" type="file" accept=".xlsx" class="block w-full mt-1 text-sm text-slate-300 file:mr-3 file:px-3 file:py-2 file:rounded file:border-0 file:bg-slate-700 file:text-slate-100" />
+        </label>
+      </div>
+      <button id="btnRevisar" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 font-semibold text-sm">🔍 Revisar archivo (aún no se guarda nada)</button>
+      <p id="error" class="hidden text-sm text-red-300 bg-red-950/50 border border-red-800 rounded-lg p-3"></p>
+    </section>
+
+    <section id="previa" class="hidden bg-slate-800 border border-slate-700 rounded-xl p-4 space-y-4">
+      <h2 class="font-bold">Vista previa del corte <span id="pPeriodo" class="text-indigo-300"></span></h2>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-center">
+        <div class="rounded-lg bg-slate-900 p-3"><div id="pAlDia" class="text-2xl font-bold text-green-400"></div><div class="text-xs text-slate-400">quedarán al día</div></div>
+        <div class="rounded-lg bg-slate-900 p-3"><div id="pImpago" class="text-2xl font-bold text-red-400"></div><div class="text-xs text-slate-400">quedarán en impago</div></div>
+        <div class="rounded-lg bg-slate-900 p-3"><div id="pAImpago" class="text-2xl font-bold text-amber-300"></div><div class="text-xs text-slate-400">pasan de al día a impago</div></div>
+        <div class="rounded-lg bg-slate-900 p-3"><div id="pAAlDia" class="text-2xl font-bold text-emerald-300"></div><div class="text-xs text-slate-400">pasan de impago a al día</div></div>
+      </div>
+      <p id="pAviso" class="hidden text-sm text-amber-200 bg-amber-950/50 border border-amber-700 rounded-lg p-3"></p>
+      <div id="pNoRec" class="hidden">
+        <h3 class="text-sm font-semibold text-amber-300 mb-2">Filas del archivo que no coinciden con ninguna casa registrada (<span id="pNoRecN"></span>)</h3>
+        <div class="max-h-60 overflow-auto rounded-lg border border-slate-700">
+          <table class="w-full text-sm"><thead class="bg-slate-900 text-slate-400 text-xs"><tr><th class="text-left px-3 py-2">Fila</th><th class="text-left px-3 py-2">Texto</th><th class="text-left px-3 py-2">¿Quisiste decir?</th></tr></thead>
+          <tbody id="pNoRecBody"></tbody></table>
+        </div>
+        <p class="text-xs text-slate-400 mt-1">Esas casas no se tocan por el archivo: si eran casas al día, quedarán en impago. Corrige el Excel y vuelve a revisarlo antes de aplicar.</p>
+      </div>
+      <div class="rounded-lg border border-red-700 bg-red-950/40 p-3 space-y-2">
+        <p class="text-sm text-red-200">⚠️ <b>Una vez aplicado el corte <span id="pPeriodo2"></span> NO se podrá volver a subir.</b>
+          Cualquier corrección se hará manualmente, casa por casa, en Residentes.</p>
+        <label class="flex items-start gap-2 text-sm text-slate-200"><input id="confirmar" type="checkbox" class="mt-1" />
+          Entiendo que este corte no se puede repetir y que las correcciones son manuales.</label>
+        <button id="btnAplicar" disabled class="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-sm">Aplicar corte</button>
+      </div>
+    </section>
+
+    <section class="bg-slate-800 border border-slate-700 rounded-xl p-4">
+      <h2 class="font-bold mb-3">Historial de cortes</h2>
+      <div class="overflow-auto">
+        <table class="w-full text-sm">
+          <thead class="text-xs text-slate-400"><tr>
+            <th class="text-left px-3 py-2">Corte</th><th class="text-left px-3 py-2">Subido por</th><th class="text-left px-3 py-2">Fecha</th>
+            <th class="text-right px-3 py-2">Al día</th><th class="text-right px-3 py-2">Impago</th><th class="text-right px-3 py-2">No reconocidas</th>
+            <th class="text-left px-3 py-2">Efecto</th><th></th></tr></thead>
+          <tbody id="historial"></tbody>
+        </table>
+      </div>
+      <p id="vacio" class="hidden text-sm text-slate-400 py-3">Todavía no hay cortes registrados.</p>
+    </section>
+  </main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => (s ?? '').toString().replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let usados = new Set();   // «Nov2026»
+let MESES = [];
+
+function mostrarError(t) { const e = $('error'); e.textContent = t || ''; e.classList.toggle('hidden', !t); }
+
+function pintarMeses() {
+  const anio = $('anio').value, sel = $('mes').value;
+  $('mes').innerHTML = MESES.map((m, i) => {
+    const ya = usados.has(m + anio);
+    return `<option value="${i + 1}" ${ya ? 'disabled' : ''}>${m}${anio}${ya ? ' (ya registrado)' : ''}</option>`;
+  }).join('');
+  if (sel && !$('mes').querySelector(`option[value="${sel}"]`).disabled) $('mes').value = sel;
+  else { const libre = [...$('mes').options].find(o => !o.disabled); if (libre) $('mes').value = libre.value; }
+}
+
+async function cargar() {
+  const d = await (await fetch('/api/cortes')).json();
+  MESES = d.meses;
+  usados = new Set(d.cortes.map(c => c.periodo));
+  if (!$('anio').options.length) {
+    const y = new Date().getFullYear();
+    $('anio').innerHTML = [y - 1, y, y + 1].map(a => `<option ${a === y ? 'selected' : ''}>${a}</option>`).join('');
+  }
+  pintarMeses();
+  $('vacio').classList.toggle('hidden', d.cortes.length > 0);
+  $('historial').innerHTML = d.cortes.map(c => `<tr class="border-t border-slate-700">
+    <td class="px-3 py-2 font-semibold">${esc(c.periodo)}</td><td class="px-3 py-2">${esc(c.creado_por)}</td>
+    <td class="px-3 py-2 text-slate-400">${esc(c.creado_en.replace('T', ' '))}</td>
+    <td class="px-3 py-2 text-right text-green-400">${c.casas_al_dia}</td><td class="px-3 py-2 text-right text-red-400">${c.casas_impago}</td>
+    <td class="px-3 py-2 text-right">${c.no_reconocidas}</td>
+    <td class="px-3 py-2 text-xs ${c.modifico_estado ? 'text-slate-300' : 'text-amber-300'}">${c.modifico_estado ? 'Actualizó el estado' : 'Solo historial (mes anterior)'}</td>
+    <td class="px-3 py-2 text-right"><a class="text-indigo-300 underline text-xs" href="/api/cortes/${c.id}/exportar.xlsx">Descargar</a></td></tr>`).join('');
+}
+
+function formData(extra = {}) {
+  const fd = new FormData();
+  fd.append('anio', $('anio').value); fd.append('mes', $('mes').value);
+  fd.append('archivo', $('archivo').files[0]);
+  for (const [k, v] of Object.entries(extra)) fd.append(k, v);
+  return fd;
+}
+
+async function pedir(url, fd) {
+  const r = await fetch(url, { method: 'POST', body: fd });
+  let d = {}; try { d = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'No se pudo completar la operación');
+  return d;
+}
+
+$('anio').onchange = () => { pintarMeses(); $('previa').classList.add('hidden'); };
+$('mes').onchange = $('archivo').onchange = () => $('previa').classList.add('hidden');
+$('confirmar').onchange = () => { $('btnAplicar').disabled = !$('confirmar').checked || !window.__puede; };
+
+$('btnRevisar').onclick = async () => {
+  mostrarError('');
+  if (!$('archivo').files[0]) return mostrarError('Elige el archivo Excel.');
+  if (!$('mes').value) return mostrarError('Ese año ya tiene los 12 cortes registrados.');
+  $('btnRevisar').disabled = true;
+  try {
+    const d = await pedir('/api/cortes/vista-previa', formData());
+    $('pPeriodo').textContent = $('pPeriodo2').textContent = d.periodo;
+    $('pAlDia').textContent = d.quedan_al_dia; $('pImpago').textContent = d.quedan_impago;
+    $('pAImpago').textContent = d.pasan_a_impago; $('pAAlDia').textContent = d.pasan_a_al_dia;
+    const avisos = [];
+    if (!d.modifica_estado) avisos.push(`Este mes es anterior al último corte cargado (${d.ultimo_corte}): se guardará en el historial pero NO cambiará el estado actual de las casas.`);
+    if (d.repetidas) avisos.push(`${d.repetidas} fila(s) apuntan a una casa que ya venía en el archivo (se cuentan una sola vez).`);
+    if (d.quedan_al_dia < d.casas_registradas * 0.5) avisos.push(`Solo ${d.quedan_al_dia} de ${d.casas_registradas} casas quedarán al día. Verifica que sea el archivo correcto.`);
+    if (d.motivo_bloqueo) avisos.push(d.motivo_bloqueo);
+    $('pAviso').innerHTML = avisos.map(esc).join('<br>'); $('pAviso').classList.toggle('hidden', !avisos.length);
+    $('pNoRec').classList.toggle('hidden', !d.total_no_reconocidas);
+    $('pNoRecN').textContent = d.total_no_reconocidas;
+    $('pNoRecBody').innerHTML = d.no_reconocidas.map(n => `<tr class="border-t border-slate-700"><td class="px-3 py-1.5">${n.fila}</td>
+      <td class="px-3 py-1.5">${esc(n.texto)}</td><td class="px-3 py-1.5 text-slate-400">${esc(n.sugerencia || '—')}</td></tr>`).join('');
+    window.__puede = d.puede_aplicar; $('confirmar').checked = false; $('btnAplicar').disabled = true;
+    $('previa').classList.remove('hidden');
+    $('previa').scrollIntoView({ behavior: 'smooth' });
+  } catch (e) { mostrarError(e.message); $('previa').classList.add('hidden'); }
+  $('btnRevisar').disabled = false;
+};
+
+$('btnAplicar').onclick = async () => {
+  mostrarError('');
+  $('btnAplicar').disabled = true;
+  try {
+    const d = await pedir('/api/cortes', formData({ confirmar: '1' }));
+    $('previa').classList.add('hidden'); $('archivo').value = '';
+    await cargar();
+    alert(`Corte ${d.periodo} aplicado: ${d.quedan_al_dia} casas al día y ${d.quedan_impago} en impago.`);
+  } catch (e) { mostrarError(e.message); $('btnAplicar').disabled = false; }
+};
+
+cargar();
+</script>
+</body>
+</html>

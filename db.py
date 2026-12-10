@@ -91,6 +91,33 @@ casas = Table(
     Column("actualizado_en", String(19)),
 )
 
+# Cortes mensuales de pagos (ver cortes.py): un registro por mes y el estado de cada casa en ese corte.
+cortes = Table(
+    "cortes", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("periodo", String(7), nullable=False, unique=True),   # «Nov2026»
+    Column("anio", Integer, nullable=False),
+    Column("mes", Integer, nullable=False),
+    Column("creado_por", String(50), nullable=False),
+    Column("creado_en", String(19), nullable=False),
+    Column("archivo", String(200)),
+    Column("filas_archivo", Integer, nullable=False, server_default="0"),
+    Column("casas_al_dia", Integer, nullable=False, server_default="0"),
+    Column("casas_impago", Integer, nullable=False, server_default="0"),
+    Column("no_reconocidas", Integer, nullable=False, server_default="0"),
+    Column("modifico_estado", Boolean, nullable=False, server_default=true()),
+    Column("detalle_no_reconocidas", Text),
+    sqlite_autoincrement=True,
+)
+
+corte_casas = Table(
+    "corte_casas", metadata,
+    Column("corte_id", Integer, ForeignKey("cortes.id", ondelete="CASCADE"), primary_key=True),
+    Column("clave", String(200), primary_key=True),
+    Column("casa", String(200), nullable=False),
+    Column("al_dia", Boolean, nullable=False),
+)
+
 usuarios = Table(
     "usuarios", metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),

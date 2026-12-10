@@ -21,16 +21,17 @@ del residente por WhatsApp, reportes en Excel, login con 2 roles y estado de pag
 | `whatsapp.py` | Conexión directa con Whapi.Cloud: enviar texto, bajar audios y traducir su webhook |
 | `parametros.py` | Parámetros que el admin cambia en `/configuracion` (vigencia, control de salidas, tiempo de rechazo) y cálculo de «Vencida» |
 | `exportar.py` | Exportar la tabla de residentes a Excel |
+| `cortes.py` | Cortes mensuales de pagos: plantilla, vista previa, aplicar (un solo corte por mes) e historial |
 | `util.py` | Utilidades (normalizar celulares) |
 | `config.py` | Ajustes desde variables de entorno / `.env` |
 | `db.py` | Base de datos portable (SQLAlchemy Core): tablas, helpers y `init_db()` |
-| `alembic/` | Migraciones del esquema (`0001` base del piloto, `0002` usuarios/pagos, `0003` configuración, `0004` residentes con id/cédula/celular opcional, `0005` cédula sin unicidad y casa de hasta 200 caracteres, `0006` segundo celular con alias, `0007` estado/evento LLAMADA) |
+| `alembic/` | Migraciones del esquema (`0001` base del piloto, `0002` usuarios/pagos, `0003` configuración, `0004` residentes con id/cédula/celular opcional, `0005` cédula sin unicidad y casa de hasta 200 caracteres, `0006` segundo celular con alias, `0007` estado/evento LLAMADA, `0008` cortes mensuales) |
 | `auth.py` | Login, sesiones en BD, roles ADMIN / GUARDIA, gestión de usuarios |
 | `realtime.py` | WebSocket; al guardia se le envían solo los campos mínimos |
 | `reportes.py` | Reportes (solo ADMIN): pantalla, CSV y Excel |
 | `static/` | Pantallas HTML (Tailwind CDN + JS); `static/assets/nav.js` = menú según el rol |
 | `scripts/migrar_a_postgres.py` | Copia los datos de SQLite a PostgreSQL |
-| `tests/` | 101 pruebas automáticas (`pytest`, SQLite) |
+| `tests/` | 113 pruebas automáticas (`pytest`, SQLite) |
 
 ## Cómo correrlo
 ```bash
@@ -56,7 +57,14 @@ Pruebas: `pip install -r requirements-dev.txt && pytest`.
 - Con `BLOQUEO_POR_MORA=1` (por defecto) una casa impaga no puede: anunciar visitas por WhatsApp, registrar visitas sin aviso
   ni recibir ingresos. Solo un ADMIN puede forzar un ingreso. Los mensajes al guardia/residente son neutros (no dicen "pago").
 - Cada intento bloqueado queda en el reporte, vista **Intentos bloqueados**.
-- Pendiente: subir el corte de pagos desde un archivo; historial de quién cambió el estado de cada casa.
+- **Cortes mensuales** (pantalla `/cortes`, solo ADMIN; migración 0008, tablas `cortes` y `corte_casas`): se sube un Excel con SOLO las casas al día
+  (columnas Mz, Villa y Dpto opcional; hay plantilla vacía y plantilla con todas las casas). Las que vienen quedan al día y TODAS las demás en impago.
+  Flujo: elegir año y mes (se guarda como `Nov2026`) → «Revisar archivo» (vista previa, no guarda nada: cuántas cambian, filas no reconocidas con sugerencia)
+  → casilla de confirmación → aplicar. **Cada mes se sube una sola vez** (409 si repite; la corrección es manual en Residentes). Un archivo sin ninguna
+  casa reconocida no se aplica. Solo el corte más reciente cambia el estado actual; un mes anterior al último queda solo en el historial.
+  Antes de aplicar la app hace un respaldo SQLite en `backups/` junto a la base. Las casas se comparan con `cortes.canon()` (ignora Mz/Villa/BL/DPT, ceros y mayúsculas).
+  En «Residentes» el estado de una casa cambiada por corte muestra «Corte Nov2026» como autor.
+- Pendiente: historial de quién cambió a mano el estado de cada casa.
 
 ## Control de salidas (apagado en el piloto)
 - Parámetro `control_salidas` (Configuración, por defecto **No**): la garita solo muestra *Esperando autorización* y *Pre-autorizados

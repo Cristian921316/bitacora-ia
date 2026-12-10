@@ -27,6 +27,7 @@ import whatsapp
 from auth import pagina, solo_admin, usuario_actual, usuario_ws
 from db import (accesos, ahora_iso, asegurar_casa, casa_al_dia, casas, clave_casa, con_telefono, engine, fila, init_db, telefonos_de,
                 movimientos, registrar_bloqueo, residentes)
+from cortes import router as cortes_router
 from exportar import router as exportar_router
 from realtime import manager, vista_para
 from reportes import _norm
@@ -41,6 +42,7 @@ app = FastAPI(title="Bitácora Residencial por Voz")
 app.include_router(auth.router)
 app.include_router(reportes_router)
 app.include_router(exportar_router)
+app.include_router(cortes_router)
 
 
 # ---------- Modelos ----------
@@ -926,6 +928,11 @@ def reporte(request: Request):
 @app.get("/residentes")
 def residentes_admin(request: Request):
     return pagina(request, ("ADMIN",)) or FileResponse(STATIC_DIR / "residentes.html")
+
+
+@app.get("/cortes")
+def cortes_admin(request: Request):
+    return pagina(request, ("ADMIN",)) or FileResponse(STATIC_DIR / "cortes.html")
 
 
 # Solo los archivos compartidos de la interfaz (menú, etc.); las pantallas se sirven con control de acceso.
