@@ -115,37 +115,58 @@ def test_el_excel_muestra_autorizado(admin):
     assert "AUTORIZADO" in admin.get("/api/reporte.csv?vista=visitas").text
 
 
-# ---------- pastel de pagos por WhatsApp ----------
-def test_el_resumen_por_whatsapp_trae_el_pastel_de_pagos(admin, wsp, monkeypatch):
-    monkeypatch.setattr(config, "ADMIN_TELEFONOS", "0991112222")
+# ---------- reporte de pagos por WhatsApp (aparte del reporte de garita) ----------
+def test_pide_pagos_solo_con_palabras_de_pagos():
+    from resumen import pide_pagos
+    for t in ("reporte de pagos", "Resumen de impagos", "reporte de pagos de hoy", "pagos", "informe de morosidad"):
+        assert pide_pagos(t), t
+    for t in ("reporte de garita", "reporte de hoy", "resumen de la semana", "hoy viene Juan a pagar", "viene Pedro con pagos"):
+        assert not pide_pagos(t), t
+
+
+def poner_casas(admin):
     registrar(admin, "0988391178", "Mz 6 Villa 23", "Ana")
     registrar(admin, "0977777777", "Mz 7 Villa 1", "Beto")
     registrar(admin, "0966666666", "Mz 8 Villa 2", "Cris")
     admin.post("/api/casas/pago", json={"casa": "Mz 8 Villa 2", "al_dia": False})
-    texto(admin, ADMIN_TEL, "reporte de hoy")
-    assert wsp[-1][0] == ADMIN_TEL and "No hay visitas" in wsp[-1][1]      # el texto de siempre
+
+
+def test_reporte_de_pagos_manda_solo_el_pastel(admin, wsp, monkeypatch):
+    monkeypatch.setattr(config, "ADMIN_TELEFONOS", "0991112222")
+    poner_casas(admin)
+    r = texto(admin, ADMIN_TEL, "reporte de pagos")
+    assert r["resumen"] == "pagos" and wsp == []                           # nada de texto de visitas
     numero, png, pie = wsp.imagenes[-1]
     assert numero == ADMIN_TEL and png[:8] == b"\x89PNG\r\n\x1a\n"
     assert "al día: 2" in pie and "impago: 1" in pie and "66.7" in pie
     assert "Mz 6" not in pie and "Ana" not in pie                          # solo cifras
 
 
+def test_reporte_de_garita_manda_solo_el_texto_de_visitas(admin, wsp, monkeypatch):
+    monkeypatch.setattr(config, "ADMIN_TELEFONOS", "0991112222")
+    poner_casas(admin)
+    for pedido in ("reporte de garita", "resumen de garita de hoy", "reporte de hoy"):
+        r = texto(admin, ADMIN_TEL, pedido)
+        assert r["resumen"] == "hoy" and wsp[-1][0] == ADMIN_TEL and "No hay visitas" in wsp[-1][1]
+    assert wsp.imagenes == []                                              # sin pastel
+
+
 def test_un_residente_o_numero_ajeno_no_recibe_el_pastel(admin, wsp):
     registrar(admin, "0988391178", "Mz 6 Villa 23", "Ana")
-    texto(admin, "593988391178", "reporte de hoy")        # no es administrador
+    texto(admin, "593988391178", "reporte de pagos")        # no es administrador
     assert wsp.imagenes == []
 
 
-def test_si_falla_la_imagen_el_texto_igual_llega(admin, wsp, monkeypatch):
+def test_si_falla_la_imagen_llegan_las_cifras_en_texto(admin, wsp, monkeypatch):
     monkeypatch.setattr(config, "ADMIN_TELEFONOS", "0991112222")
-    registrar(admin)
+    poner_casas(admin)
 
     async def rota(numero, png, pie):
         raise RuntimeError("Whapi caído")
 
     monkeypatch.setattr(main, "enviar_imagen_wsp", rota)
-    r = texto(admin, ADMIN_TEL, "reporte de hoy")
-    assert r["resumen"] == "hoy" and wsp[-1][0] == ADMIN_TEL
+    r = texto(admin, ADMIN_TEL, "reporte de pagos")
+    assert r["resumen"] == "pagos" and wsp[-1][0] == ADMIN_TEL and "al día: 2" in wsp[-1][1]
 
 
 def test_pastel_con_todo_al_dia_o_todo_impago():

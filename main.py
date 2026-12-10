@@ -32,7 +32,7 @@ from cortes import router as cortes_router
 from exportar import router as exportar_router
 from realtime import manager, vista_para
 from reportes import _norm
-from resumen import AYUDA_ADMIN, armar_resumen, conteo_pagos, detectar_periodo
+from resumen import AYUDA_ADMIN, armar_resumen, conteo_pagos, detectar_periodo, pide_pagos
 from reportes import router as reportes_router
 from util import normalizar_telefono, solo_digitos
 
@@ -558,18 +558,20 @@ async def responder_wsp(numero: str, texto: str) -> None:
         print(f"[wsp] no se pudo responder a {numero}: {exc}")
 
 
-async def enviar_pastel_pagos(numero: str, al_dia: int, impago: int) -> None:
-    """Después del resumen, manda la imagen del pastel de pagos (casas al día vs en impago). Si falla, el texto ya llegó."""
-    if al_dia + impago <= 0:
+async def responder_pagos(numero: str, al_dia: int, impago: int) -> None:
+    """Reporte de PAGOS para el administrador: pastel de casas al día vs en impago con las cifras en el pie.
+    Si la imagen no se puede enviar, llegan las mismas cifras en texto."""
+    total = al_dia + impago
+    if total <= 0:
+        await responder_wsp(numero, "💳 Todavía no hay casas registradas.")
         return
+    pie = (f"💳 Casas al día: {al_dia} ({al_dia * 100 / total:.1f} %) · "
+           f"En impago: {impago} ({impago * 100 / total:.1f} %)")
     try:
-        png = graficos.pastel_pagos(al_dia, impago)
-        total = al_dia + impago
-        pie = (f"💳 Casas al día: {al_dia} ({al_dia * 100 / total:.1f} %) · "
-               f"En impago: {impago} ({impago * 100 / total:.1f} %)")
-        await enviar_imagen_wsp(numero, png, pie)
+        await enviar_imagen_wsp(numero, graficos.pastel_pagos(al_dia, impago), pie)
     except Exception as exc:
         print(f"[wsp] no se pudo enviar el gráfico de pagos a {numero}: {exc}")
+        await responder_wsp(numero, pie)
 
 
 async def enviar_imagen_wsp(numero: str, png: bytes, pie: str) -> None:
@@ -879,17 +881,21 @@ async def procesar_mensaje_wsp(telefono: str, texto_msg: Optional[str], voz: Opt
             if es_audio:
                 texto_msg = transcribir(await whatsapp.descargar_audio(voz), "nota.ogg", "audio/ogg")
                 es_audio = False            # ya está transcrito: si no era un pedido de resumen, sigue como texto normal
-            periodo = detectar_periodo(texto_msg or "")
+            quiere_pagos = pide_pagos(texto_msg or "")
+            periodo = None if quiere_pagos else detectar_periodo(texto_msg or "")
         except Exception as exc:
             print(f"[wsp] error con el audio del administrador {telefono}: {exc}")
             await responder_wsp(telefono, "No pude escuchar el audio. Intenta de nuevo o escribe: reporte de hoy.")
             return {"ok": False, "error": str(exc)}
+        if quiere_pagos:
+            with engine.connect() as conn:
+                al_dia, impago = conteo_pagos(conn)
+            await responder_pagos(telefono, al_dia, impago)
+            return {"ok": True, "resumen": "pagos"}
         if periodo:
             with engine.connect() as conn:
                 texto_resumen = armar_resumen(conn, periodo)
-                al_dia, impago = conteo_pagos(conn)
             await responder_wsp(telefono, texto_resumen)
-            await enviar_pastel_pagos(telefono, al_dia, impago)
             return {"ok": True, "resumen": periodo}
 
     with engine.connect() as conn:

@@ -76,9 +76,10 @@ Pruebas: `pip install -r requirements-dev.txt && pytest`.
   Se ve en Reporte → vista «Búsquedas de garita» (filtros, Excel/CSV, solo ADMIN).
 - **Pastel en Reporte**: `/api/reporte` devuelve `graficos` (conteo de TODAS las filas filtradas, no solo las mostradas); la página dibuja un SVG propio con
   selector (visitas: por estado o tipo; movimientos: evento o tipo; bloqueos: motivo; búsquedas: resultado o guardia).
-- **Pastel de pagos por WhatsApp**: tras el texto de «reporte de hoy/ayer/semana» al administrador, `enviar_pastel_pagos` manda una imagen (Whapi
-  `POST /messages/image`, base64) con casas al día vs impago + pie con cifras. Solo cifras; si falla el envío, el texto ya llegó. Dependencia nueva: Pillow.
-  Por verificar en producción: que Whapi acepte el formato de `media`.
+- **Dos reportes por WhatsApp para el administrador** (separados): «reporte/resumen de **garita**» (o «reporte de hoy/ayer/la semana») = SOLO el texto de visitas;
+  «reporte/resumen de **pagos**» (también impagos, mora, cartera; o solo «pagos») = SOLO el pastel de casas al día vs impago (imagen por Whapi
+  `POST /messages/image`, base64, con cifras en el pie; si la imagen falla llegan las cifras en texto). `resumen.pide_pagos()` se evalúa antes que el periodo.
+  Dependencia nueva: Pillow.
 
 ## Control de salidas (apagado en el piloto)
 - Parámetro `control_salidas` (Configuración, por defecto **No**): la garita solo muestra *Esperando autorización* y *Pre-autorizados

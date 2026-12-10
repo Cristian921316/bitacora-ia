@@ -77,4 +77,4 @@ def test_un_admin_residente_puede_seguir_anunciando_visitas(admin, wsp, monkeypa
 def test_un_admin_que_no_es_residente_recibe_ayuda_si_no_pide_nada(admin, wsp, monkeypatch):
     monkeypatch.setattr(config, "ADMIN_TELEFONOS", "0991112222")
     texto(admin, ADMIN_TEL, "hola")
-    assert "reporte de hoy" in wsp[-1][1]
+    assert "reporte de garita" in wsp[-1][1] and "reporte de pagos" in wsp[-1][1]

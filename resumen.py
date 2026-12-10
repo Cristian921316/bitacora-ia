@@ -10,9 +10,19 @@ from reportes import _norm
 
 MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
 TIPOS = {"VISITA": "visita", "DELIVERY": "delivery", "TAXI_UBER": "taxi/uber", "SERVICIO_TECNICO": "técnico"}
-AYUDA_ADMIN = ("📊 Para ver el resumen escribe o di:\n• *reporte de hoy*\n• *reporte de ayer*\n• *reporte de la semana*")
+AYUDA_ADMIN = ("📊 Para ver el resumen escribe o di:\n• *reporte de garita de hoy* (o de ayer / de la semana)\n• *reporte de pagos* (gráfico de casas pagadas e impagas)")
 
 _DISPARADOR = re.compile(r"\b(reporte|resumen|informe|balance|cuantas|cuantos|estadistica|estadisticas)\b")
+
+
+_PAGOS = re.compile(r"\b(pago|pagos|impago|impagos|mora|morosidad|cartera)\b")
+
+
+def pide_pagos(texto: str) -> bool:
+    """True si el administrador pide el reporte de PAGOS (casas al día vs impago): «reporte de pagos», «resumen de impagos»…
+    Va aparte del reporte de garita (visitas): son dos pedidos distintos."""
+    t = re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", _norm(texto))).strip()
+    return t in ("pagos", "impagos") or bool(_DISPARADOR.search(t) and _PAGOS.search(t))
 
 
 def detectar_periodo(texto: str) -> Optional[str]:
