@@ -22,16 +22,17 @@ from sqlalchemy.exc import IntegrityError
 
 import auth
 import config
+import graficos
 import parametros
 import whatsapp
 from auth import pagina, solo_admin, usuario_actual, usuario_ws
-from db import (accesos, ahora_iso, asegurar_casa, casa_al_dia, casas, clave_casa, con_telefono, engine, fila, init_db, telefonos_de,
+from db import (accesos, ahora_iso, asegurar_casa, busquedas_garita, casa_al_dia, casas, clave_casa, con_telefono, engine, fila, init_db, telefonos_de,
                 movimientos, registrar_bloqueo, residentes)
 from cortes import router as cortes_router
 from exportar import router as exportar_router
 from realtime import manager, vista_para
 from reportes import _norm
-from resumen import AYUDA_ADMIN, armar_resumen, detectar_periodo
+from resumen import AYUDA_ADMIN, armar_resumen, conteo_pagos, detectar_periodo
 from reportes import router as reportes_router
 from util import normalizar_telefono, solo_digitos
 
@@ -557,6 +558,24 @@ async def responder_wsp(numero: str, texto: str) -> None:
         print(f"[wsp] no se pudo responder a {numero}: {exc}")
 
 
+async def enviar_pastel_pagos(numero: str, al_dia: int, impago: int) -> None:
+    """Después del resumen, manda la imagen del pastel de pagos (casas al día vs en impago). Si falla, el texto ya llegó."""
+    if al_dia + impago <= 0:
+        return
+    try:
+        png = graficos.pastel_pagos(al_dia, impago)
+        total = al_dia + impago
+        pie = (f"💳 Casas al día: {al_dia} ({al_dia * 100 / total:.1f} %) · "
+               f"En impago: {impago} ({impago * 100 / total:.1f} %)")
+        await enviar_imagen_wsp(numero, png, pie)
+    except Exception as exc:
+        print(f"[wsp] no se pudo enviar el gráfico de pagos a {numero}: {exc}")
+
+
+async def enviar_imagen_wsp(numero: str, png: bytes, pie: str) -> None:
+    await whatsapp.enviar_imagen(numero, png, pie)
+
+
 def telefonos_admin() -> set:
     """Celulares de administradores (ADMIN_TELEFONOS del .env) en formato internacional."""
     return {normalizar_telefono(t) for t in config.ADMIN_TELEFONOS.split(",") if t.strip()}
@@ -638,6 +657,35 @@ def llamar_residente(rid: int, u: dict = Depends(usuario_actual)):
     return RedirectResponse(f"https://wa.me/{solo_digitos(tels[0])}", status_code=302)
 
 
+VENTANA_BUSQUEDA_SEG = 5   # la garita busca sola al dejar de teclear: lo que se escribe en seguidas es UNA búsqueda
+
+
+def _auditar_busqueda(usuario: str, mz: str, villa: str, casa: str, coinciden: list) -> None:
+    """Deja constancia de la búsqueda (auditoría y estadísticas). Si el mismo guardia busca de nuevo a los pocos segundos,
+    se reemplaza la anterior (así «1» y luego «12» quedan como una sola: «12»). Nunca debe romper la búsqueda."""
+    try:
+        if not coinciden:
+            resultado = "NO_EXISTE"
+        elif len(coinciden) > 1:
+            resultado = "VARIAS"
+        else:
+            resultado = "NO_AL_DIA" if coinciden[0].get("bloqueada") else "ENCONTRADA"
+        valores = dict(mz=mz, villa=villa, casa=casa, resultado=resultado, coincidencias=len(coinciden),
+                       casa_encontrada=coinciden[0]["casa"] if len(coinciden) == 1 else None)
+        ahora = datetime.now()
+        with engine.begin() as conn:
+            ultima = conn.execute(select(busquedas_garita.c.id, busquedas_garita.c.fecha_hora)
+                                  .where(busquedas_garita.c.usuario == usuario)
+                                  .order_by(busquedas_garita.c.id.desc()).limit(1)).first()
+            if ultima and (ahora - datetime.fromisoformat(ultima.fecha_hora)).total_seconds() <= VENTANA_BUSQUEDA_SEG:
+                conn.execute(update(busquedas_garita).where(busquedas_garita.c.id == ultima.id)
+                             .values(fecha_hora=ahora_iso(), **valores))
+            else:
+                conn.execute(insert(busquedas_garita).values(fecha_hora=ahora_iso(), usuario=usuario, **valores))
+    except Exception as exc:
+        print(f"[auditoria] no se pudo guardar la búsqueda: {exc}")
+
+
 @app.get("/api/casa/residentes")
 def residentes_de_casa(mz: str, villa: str, exacta: bool = False, u: dict = Depends(usuario_actual)):
     """Para la visita sin aviso: quién vive en esa casa, para que el guardia confirme con el visitante a quién va a ver.
@@ -658,6 +706,7 @@ def residentes_de_casa(mz: str, villa: str, exacta: bool = False, u: dict = Depe
     with engine.connect() as conn:
         for g in coinciden:
             g["bloqueada"] = bool(config.BLOQUEO_POR_MORA and not casa_al_dia(conn, g["casa"]))
+    _auditar_busqueda(u["usuario"], mz, villa, casa, coinciden)
     if len(coinciden) == 1:
         g = coinciden[0]
         if g["bloqueada"]:      # no se muestran ni los nombres: el guardia solo debe saber que no se puede avisar
@@ -837,7 +886,10 @@ async def procesar_mensaje_wsp(telefono: str, texto_msg: Optional[str], voz: Opt
             return {"ok": False, "error": str(exc)}
         if periodo:
             with engine.connect() as conn:
-                await responder_wsp(telefono, armar_resumen(conn, periodo))
+                texto_resumen = armar_resumen(conn, periodo)
+                al_dia, impago = conteo_pagos(conn)
+            await responder_wsp(telefono, texto_resumen)
+            await enviar_pastel_pagos(telefono, al_dia, impago)
             return {"ok": True, "resumen": periodo}
 
     with engine.connect() as conn:
@@ -893,7 +945,7 @@ async def procesar_mensaje_wsp(telefono: str, texto_msg: Optional[str], voz: Opt
             await responder_wsp(telefono, f"✅ Registré {len(regs)} visitas en Casa {res['casa']}:\n{lineas}\n\n"
                                           "Si falta alguien, escríbeme solo su nombre.")
         else:
-            await responder_wsp(telefono, f"✅ Pre-autorizado en Casa {res['casa']}:\n{lineas}")
+            await responder_wsp(telefono, f"✅ Autorizado en Casa {res['casa']}:\n{lineas}")
     return {"ok": True, "registros": len(regs)}
 
 

@@ -164,7 +164,7 @@ def test_una_sola_visita_mantiene_el_mensaje_de_siempre(admin, wsp):
     from conftest import texto
     alta(admin)
     texto(admin, "593988391178", "Hoy viene Pedro Gómez")
-    assert wsp[-1][1].startswith("✅ Pre-autorizado en Casa")
+    assert wsp[-1][1].startswith("✅ Autorizado en Casa")
 
 
 def test_el_prompt_pide_incluir_a_todos_los_de_una_lista():

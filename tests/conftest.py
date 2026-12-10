@@ -43,12 +43,20 @@ def base_limpia():
 @pytest.fixture
 def wsp(monkeypatch):
     """Intercepta los mensajes de WhatsApp que la app intenta enviar."""
-    enviados = []
+    class Enviados(list):
+        imagenes: list = None
+
+    enviados = Enviados()
+    enviados.imagenes = []
 
     async def falso(numero, texto):
         enviados.append((numero, texto))
 
+    async def falsa_imagen(numero, png, pie):
+        enviados.imagenes.append((numero, png, pie))
+
     monkeypatch.setattr(main, "responder_wsp", falso)
+    monkeypatch.setattr(main, "enviar_imagen_wsp", falsa_imagen)
     return enviados
 
 

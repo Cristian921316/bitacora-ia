@@ -21,17 +21,18 @@ del residente por WhatsApp, reportes en Excel, login con 2 roles y estado de pag
 | `whatsapp.py` | Conexión directa con Whapi.Cloud: enviar texto, bajar audios y traducir su webhook |
 | `parametros.py` | Parámetros que el admin cambia en `/configuracion` (vigencia, control de salidas, tiempo de rechazo) y cálculo de «Vencida» |
 | `exportar.py` | Exportar la tabla de residentes a Excel |
+| `graficos.py` | Imagen PNG (Pillow) del pastel de pagos que se envía por WhatsApp; sin tildes dentro de la imagen (la fuente no las trae) |
 | `cortes.py` | Cortes mensuales de pagos: plantilla, vista previa, aplicar (un solo corte por mes) e historial |
 | `util.py` | Utilidades (normalizar celulares) |
 | `config.py` | Ajustes desde variables de entorno / `.env` |
 | `db.py` | Base de datos portable (SQLAlchemy Core): tablas, helpers y `init_db()` |
-| `alembic/` | Migraciones del esquema (`0001` base del piloto, `0002` usuarios/pagos, `0003` configuración, `0004` residentes con id/cédula/celular opcional, `0005` cédula sin unicidad y casa de hasta 200 caracteres, `0006` segundo celular con alias, `0007` estado/evento LLAMADA, `0008` cortes mensuales) |
+| `alembic/` | Migraciones del esquema (`0001` base del piloto, `0002` usuarios/pagos, `0003` configuración, `0004` residentes con id/cédula/celular opcional, `0005` cédula sin unicidad y casa de hasta 200 caracteres, `0006` segundo celular con alias, `0007` estado/evento LLAMADA, `0008` cortes mensuales, `0009` auditoría de búsquedas de garita) |
 | `auth.py` | Login, sesiones en BD, roles ADMIN / GUARDIA, gestión de usuarios |
 | `realtime.py` | WebSocket; al guardia se le envían solo los campos mínimos |
 | `reportes.py` | Reportes (solo ADMIN): pantalla, CSV y Excel |
 | `static/` | Pantallas HTML (Tailwind CDN + JS); `static/assets/nav.js` = menú según el rol |
 | `scripts/migrar_a_postgres.py` | Copia los datos de SQLite a PostgreSQL |
-| `tests/` | 113 pruebas automáticas (`pytest`, SQLite) |
+| `tests/` | 125 pruebas automáticas (`pytest`, SQLite) |
 
 ## Cómo correrlo
 ```bash
@@ -65,6 +66,19 @@ Pruebas: `pip install -r requirements-dev.txt && pytest`.
   Antes de aplicar la app hace un respaldo SQLite en `backups/` junto a la base. Las casas se comparan con `cortes.canon()` (ignora Mz/Villa/BL/DPT, ceros y mayúsculas).
   En «Residentes» el estado de una casa cambiada por corte muestra «Corte Nov2026» como autor.
 - Pendiente: historial de quién cambió a mano el estado de cada casa.
+
+## Auditoría, pasteles y nombre «Autorizado» (2026-12-09)
+- En pantallas y mensajes el estado interno `PRE_AUTORIZADO` se muestra como **«Autorizado»** (garita, filtro y Excel/CSV del reporte, mensaje de WhatsApp,
+  Configuración). El valor guardado en la base y en la API NO cambió (tests y filtros siguen usando `PRE_AUTORIZADO`).
+- **Búsquedas de garita** (migración 0009, tabla `busquedas_garita`): cada consulta a `GET /api/casa/residentes` deja fila con guardia, Mz/Villa escritas, casa
+  encontrada y resultado (ENCONTRADA / VARIAS / NO_EXISTE / NO_AL_DIA). No guarda nombres ni celulares. Si el mismo guardia busca de nuevo en ≤5 s
+  (`VENTANA_BUSQUEDA_SEG`; la garita busca sola al dejar de teclear) se reemplaza la fila anterior. Un fallo al auditar nunca rompe la búsqueda.
+  Se ve en Reporte → vista «Búsquedas de garita» (filtros, Excel/CSV, solo ADMIN).
+- **Pastel en Reporte**: `/api/reporte` devuelve `graficos` (conteo de TODAS las filas filtradas, no solo las mostradas); la página dibuja un SVG propio con
+  selector (visitas: por estado o tipo; movimientos: evento o tipo; bloqueos: motivo; búsquedas: resultado o guardia).
+- **Pastel de pagos por WhatsApp**: tras el texto de «reporte de hoy/ayer/semana» al administrador, `enviar_pastel_pagos` manda una imagen (Whapi
+  `POST /messages/image`, base64) con casas al día vs impago + pie con cifras. Solo cifras; si falla el envío, el texto ya llegó. Dependencia nueva: Pillow.
+  Por verificar en producción: que Whapi acepte el formato de `media`.
 
 ## Control de salidas (apagado en el piloto)
 - Parámetro `control_salidas` (Configuración, por defecto **No**): la garita solo muestra *Esperando autorización* y *Pre-autorizados

@@ -20,6 +20,7 @@
         <option value="visitas">Por visita (una fila por visita)</option>
         <option value="movimientos">Movimientos (registros, ingresos y salidas en orden)</option>
         <option value="bloqueos">Intentos bloqueados (casas que no pueden recibir visitas)</option>
+        <option value="busquedas">Búsquedas de garita (auditoría de visita sin aviso)</option>
       </select>
     </label>
     <label class="text-xs text-slate-400">Desde
@@ -44,6 +45,17 @@
 
   <div class="px-4 pb-2 text-sm text-slate-400" id="resumen">Cargando…</div>
 
+  <section id="graficos" class="hidden mx-4 mb-4 p-4 rounded-xl bg-slate-800 border border-slate-700">
+    <div class="flex flex-wrap items-center gap-3 mb-3">
+      <h2 class="font-semibold text-sm">📊 Distribución</h2>
+      <select id="grafSel" class="rounded bg-slate-900 border border-slate-600 px-2 py-1 text-sm text-slate-100"></select>
+    </div>
+    <div class="flex flex-wrap items-center gap-6">
+      <div id="pastel" class="shrink-0"></div>
+      <ul id="leyenda" class="text-sm space-y-1.5"></ul>
+    </div>
+  </section>
+
   <div class="px-4 pb-6 overflow-x-auto">
     <table class="w-full text-sm border-collapse">
       <thead id="thead" class="text-left text-xs uppercase text-slate-400 sticky top-0 bg-slate-900"></thead>
@@ -54,12 +66,12 @@
 <script>
 const VISTAS = {
   visitas: {
-    estados: [['', 'Todos'], ['PRE_AUTORIZADO', 'Pre-autorizado'], ['ADENTRO', 'Ingresó / adentro'], ['SALIO', 'Salió'],
+    estados: [['', 'Todos'], ['PRE_AUTORIZADO', 'Autorizado'], ['ADENTRO', 'Ingresó / adentro'], ['SALIO', 'Salió'],
               ['PENDIENTE', 'Esperando autorización'], ['RECHAZADO', 'Rechazado por residente'],
               ['VENCIDA', 'Vencida (no llegó a tiempo)'], ['LLAMADA', 'Llamada sin registro']],
     cols: [
       ['Registro', r => fecha(r.fecha_hora)], ['Casa', r => r.casa], ['Visitante', r => r.nombre_visitante],
-      ['Tipo', r => r.tipo], ['Placa', r => r.placa], ['Estado', r => r.estado],
+      ['Tipo', r => r.tipo], ['Placa', r => r.placa], ['Estado', r => ETIQ[r.estado] || r.estado],
       ['Autorización', r => r.respondido_por ? fecha(r.hora_respuesta) : ''],
       ['Ingreso', r => fecha(r.hora_ingreso)], ['Salida', r => fecha(r.hora_salida)],
       ['Permanencia', r => r.permanencia_min == null ? '' : r.permanencia_min + ' min'],
@@ -75,6 +87,14 @@ const VISTAS = {
       ['Autorizado por', r => r.autorizado_por], ['Origen', r => r.origen], ['Usuario', r => r.usuario],
     ],
   },
+  busquedas: {
+    estados: [['', 'Todos'], ['ENCONTRADA', 'Casa encontrada'], ['VARIAS', 'Varias coincidencias'],
+              ['NO_EXISTE', 'No existe'], ['NO_AL_DIA', 'Casa no al día']],
+    cols: [
+      ['Fecha y hora', r => fecha(r.fecha_hora)], ['Guardia', r => r.usuario], ['Casa buscada', r => r.casa],
+      ['Casa encontrada', r => r.casa_encontrada], ['Resultado', r => ETIQ[r.resultado] || r.resultado], ['Coincidencias', r => r.coincidencias],
+    ],
+  },
   bloqueos: {
     estados: [['', 'Todos']],
     cols: [
@@ -83,10 +103,21 @@ const VISTAS = {
     ],
   },
 };
+// Nombres para mostrar (el valor interno guardado no cambia) y colores del pastel
+const ETIQ = { PRE_AUTORIZADO: 'Autorizado', 'INGRESÓ': 'Ingresó', ADENTRO: 'Adentro', SALIO: 'Salió', PENDIENTE: 'Esperando autorización',
+  RECHAZADO: 'Rechazado', VENCIDA: 'Vencida', LLAMADA: 'Llamada sin registro', REGISTRADO: 'Registrado', SOLICITUD: 'Solicitud sin aviso',
+  AUTORIZADO: 'Autorizado por residente', INGRESO: 'Ingreso', SALIDA: 'Salida',
+  VISITA: 'Visita', DELIVERY: 'Delivery', TAXI_UBER: 'Taxi / Uber', SERVICIO_TECNICO: 'Servicio técnico',
+  ENCONTRADA: 'Casa encontrada', VARIAS: 'Varias coincidencias', NO_EXISTE: 'No existe', NO_AL_DIA: 'Casa no al día' };
+const COLOR_PASTEL = { PRE_AUTORIZADO: '#fbbf24', 'INGRESÓ': '#4ade80', ADENTRO: '#4ade80', SALIO: '#94a3b8', PENDIENTE: '#c084fc',
+  RECHAZADO: '#f87171', VENCIDA: '#64748b', LLAMADA: '#38bdf8', REGISTRADO: '#fbbf24', SOLICITUD: '#c084fc', AUTORIZADO: '#4ade80',
+  INGRESO: '#4ade80', SALIDA: '#f87171', ENCONTRADA: '#4ade80', VARIAS: '#fbbf24', NO_EXISTE: '#f87171', NO_AL_DIA: '#fb923c' };
+const PALETA = ['#60a5fa', '#34d399', '#fbbf24', '#f472b6', '#a78bfa', '#22d3ee', '#fb923c', '#a3e635'];
 const COLOR = { PRE_AUTORIZADO: 'text-amber-300', ADENTRO: 'text-green-300', SALIO: 'text-slate-400',
                 PENDIENTE: 'text-purple-300', LLAMADA: 'text-sky-300', RECHAZADO: 'text-red-400', VENCIDA: 'text-slate-500', 'INGRESÓ': 'text-green-300',
                 REGISTRADO: 'text-amber-300', INGRESO: 'text-green-300', SALIDA: 'text-red-300',
                 SOLICITUD: 'text-purple-300', LLAMADA: 'text-sky-300', AUTORIZADO: 'text-green-300' };
+for (const k of Object.keys(COLOR)) if (ETIQ[k]) COLOR[ETIQ[k]] = COLOR[k];   // la columna Estado muestra el nombre, no el valor interno
 
 const $ = id => document.getElementById(id);
 function esc(s) { return (s ?? '').toString().replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -131,9 +162,42 @@ async function cargar() {
         : `<td class="px-2 py-1.5 whitespace-nowrap ${color}">${esc(v)}</td>`;
     }).join('') + '</tr>').join('') ||
     `<tr><td colspan="${def.cols.length}" class="px-2 py-6 text-slate-500">Sin registros para este filtro</td></tr>`;
+  graficos = data.graficos || [];
+  pintarGraficos();
   const extra = data.total > data.filas.length ? ` · mostrando los ${data.filas.length} más recientes (el Excel trae todos)` : '';
   $('resumen').textContent = `${data.total} registro(s)${extra}`;
 }
+
+// ---- pastel (SVG propio, sin librerías) ----
+let graficos = [];
+function pintarGraficos() {
+  const sec = $('graficos'), sel = $('grafSel');
+  const g0 = graficos.filter(g => g.datos.length);
+  if (!g0.length) { sec.classList.add('hidden'); return; }
+  const previo = sel.value;
+  sel.innerHTML = g0.map(g => `<option value="${esc(g.campo)}">${esc(g.titulo)}</option>`).join('');
+  if (g0.some(g => g.campo === previo)) sel.value = previo;
+  sec.classList.remove('hidden');
+  dibujar(g0.find(g => g.campo === sel.value) || g0[0]);
+}
+function dibujar(g) {
+  const total = g.datos.reduce((a, [, n]) => a + n, 0);
+  const R = 90, C = 100;
+  let ang = -Math.PI / 2, i = 0, trozos = '';
+  const items = g.datos.map(([k, n]) => ({ k, n, color: COLOR_PASTEL[k] || PALETA[i++ % PALETA.length], pct: n * 100 / total }));
+  for (const it of items) {
+    if (items.length === 1) { trozos = `<circle cx="${C}" cy="${C}" r="${R}" fill="${it.color}"/>`; break; }
+    const a2 = ang + 2 * Math.PI * it.n / total;
+    const x1 = C + R * Math.cos(ang), y1 = C + R * Math.sin(ang), x2 = C + R * Math.cos(a2), y2 = C + R * Math.sin(a2);
+    trozos += `<path d="M${C},${C} L${x1.toFixed(2)},${y1.toFixed(2)} A${R},${R} 0 ${it.n / total > 0.5 ? 1 : 0} 1 ${x2.toFixed(2)},${y2.toFixed(2)} Z" fill="${it.color}" stroke="#0f172a" stroke-width="2"><title>${esc(ETIQ[it.k] || it.k || '(vacío)')}: ${it.n}</title></path>`;
+    ang = a2;
+  }
+  $('pastel').innerHTML = `<svg width="200" height="200" viewBox="0 0 200 200" role="img" aria-label="${esc(g.titulo)}">${trozos}</svg>`;
+  $('leyenda').innerHTML = items.map(it => `<li class="flex items-center gap-2"><span class="inline-block w-3 h-3 rounded-sm" style="background:${it.color}"></span>
+    <span>${esc(ETIQ[it.k] || it.k || '(vacío)')}</span><b class="ml-1">${it.n}</b><span class="text-slate-400">(${it.pct.toFixed(1)} %)</span></li>`).join('') +
+    `<li class="text-slate-400 pt-1">Total: <b class="text-slate-200">${total}</b></li>`;
+}
+$('grafSel').onchange = () => dibujar(graficos.find(g => g.campo === $('grafSel').value));
 
 $('vista').onchange = () => { cargarEstados(); pedir(); };
 ['desde', 'hasta', 'estado'].forEach(id => $(id).onchange = pedir);

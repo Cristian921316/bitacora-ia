@@ -154,6 +154,23 @@ intentos_bloqueados = Table(
     sqlite_autoincrement=True,
 )
 
+# Auditoría: cada búsqueda de casa que hace la garita en «visita sin aviso» (sin nombres ni celulares de residentes).
+busquedas_garita = Table(
+    "busquedas_garita", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("fecha_hora", String(19), nullable=False),
+    Column("usuario", String(50), nullable=False),
+    Column("mz", String(50), nullable=False),
+    Column("villa", String(50), nullable=False),
+    Column("casa", String(200), nullable=False),
+    Column("casa_encontrada", String(200)),
+    Column("resultado", String(20), nullable=False),
+    Column("coincidencias", Integer, nullable=False, server_default="0"),
+    CheckConstraint("resultado IN ('ENCONTRADA','VARIAS','NO_EXISTE','NO_AL_DIA')", name="ck_busquedas_resultado"),
+    Index("idx_busquedas_fecha", "fecha_hora"),
+    sqlite_autoincrement=True,
+)
+
 # Parámetros que el administrador cambia desde la pantalla de configuración (ver parametros.py).
 configuracion = Table(
     "configuracion", metadata,

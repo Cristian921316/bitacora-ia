@@ -3,9 +3,9 @@ import re
 from datetime import datetime, timedelta
 from typing import Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, true
 
-from db import accesos, intentos_bloqueados
+from db import accesos, casas, intentos_bloqueados
 from reportes import _norm
 
 MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
@@ -39,6 +39,13 @@ def _rango(periodo: str, ahora: datetime):
     if periodo == "semana":
         return hoy0 - timedelta(days=6), ahora, "Últimos 7 días"
     return hoy0, ahora, "Hoy"
+
+
+def conteo_pagos(conn):
+    """(casas al día, casas en impago) con el estado actual."""
+    al_dia = conn.execute(select(func.count()).select_from(casas).where(casas.c.al_dia == true())).scalar() or 0
+    total = conn.execute(select(func.count()).select_from(casas)).scalar() or 0
+    return al_dia, total - al_dia
 
 
 def armar_resumen(conn, periodo: str, ahora: Optional[datetime] = None) -> str:

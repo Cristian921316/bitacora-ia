@@ -13,15 +13,15 @@ from db import ahora_iso, configuracion, engine
 PARAMETROS: Dict[str, dict] = {
     "vigencia_horas": {
         "defecto": 12, "min": 1, "max": 168, "unidad": "horas",
-        "titulo": "Vigencia de las pre-autorizaciones",
-        "ayuda": ("Una visita pre-autorizada (o una visita sin aviso que sigue esperando respuesta) deja de mostrarse en la "
+        "titulo": "Vigencia de las autorizaciones",
+        "ayuda": ("Una visita autorizada (o una visita sin aviso que sigue esperando respuesta) deja de mostrarse en la "
                   "garita y ya no se puede ingresar cuando pasan estas horas desde que se registró. "
                   "Queda en el reporte como «Vencida»."),
     },
     "control_salidas": {
         "defecto": 0, "min": 0, "max": 1, "unidad": "", "tipo": "switch",
         "titulo": "Controlar las salidas en la garita",
-        "ayuda": ("Apagado: la garita solo muestra las pre-autorizadas y las que esperan autorización; al dar ingreso la visita "
+        "ayuda": ("Apagado: la garita solo muestra las autorizadas y las que esperan autorización; al dar ingreso la visita "
                   "sale de la pantalla y no se pide registrar la salida. Encendido: aparece la columna «Adentro del Conjunto» "
                   "con el botón de salida y la alerta de quienes siguen adentro desde ayer."),
     },

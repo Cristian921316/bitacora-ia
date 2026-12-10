@@ -15,7 +15,9 @@ from sqlalchemy import select
 
 import parametros
 from auth import solo_admin
-from db import accesos, engine, fila, intentos_bloqueados, movimientos
+from collections import Counter
+
+from db import accesos, busquedas_garita, engine, fila, intentos_bloqueados, movimientos
 
 router = APIRouter(dependencies=[Depends(solo_admin)])
 
@@ -117,8 +119,14 @@ def consultar_reporte(vista: str, desde: Optional[str], hasta: Optional[str],
         stmt = stmt.order_by(m.c.id.desc())
     elif vista == "bloqueos":
         stmt = select(ib).where(ib.c.fecha_hora >= ini, ib.c.fecha_hora < fin).order_by(ib.c.id.desc())
+    elif vista == "busquedas":
+        b = busquedas_garita
+        stmt = select(b).where(b.c.fecha_hora >= ini, b.c.fecha_hora < fin)
+        if estado:
+            stmt = stmt.where(b.c.resultado == estado.upper())
+        stmt = stmt.order_by(b.c.id.desc())
     else:
-        raise HTTPException(400, "vista debe ser 'visitas', 'movimientos' o 'bloqueos'")
+        raise HTTPException(400, "vista debe ser 'visitas', 'movimientos', 'bloqueos' o 'busquedas'")
     with engine.connect() as conn:
         filas = [fila(r) for r in conn.execute(stmt).all()]
     if vista == "visitas":
@@ -134,7 +142,23 @@ def consultar_reporte(vista: str, desde: Optional[str], hasta: Optional[str],
 def api_reporte(vista: str = "visitas", desde: Optional[str] = None, hasta: Optional[str] = None,
                 estado: Optional[str] = None, q: Optional[str] = None, limite: int = 500):
     filas = consultar_reporte(vista, desde, hasta, estado, q)
-    return {"vista": vista, "total": len(filas), "filas": filas[: max(1, min(limite, 5000))]}
+    return {"vista": vista, "total": len(filas), "filas": filas[: max(1, min(limite, 5000))],
+            "graficos": _graficos(vista, filas)}
+
+
+# Qué columnas se pueden ver como pastel en cada vista (se cuentan TODAS las filas filtradas, no solo las que se muestran)
+GRAFICOS = {
+    "visitas": [("estado", "Por estado"), ("tipo", "Por tipo de visita")],
+    "movimientos": [("evento", "Por evento"), ("tipo", "Por tipo de visita")],
+    "bloqueos": [("motivo", "Por motivo")],
+    "busquedas": [("resultado", "Por resultado"), ("usuario", "Por guardia")],
+}
+
+
+def _graficos(vista: str, filas: list) -> list:
+    return [{"campo": campo, "titulo": titulo,
+             "datos": [[k if k is not None else "", n] for k, n in Counter(f.get(campo) for f in filas).most_common()]}
+            for campo, titulo in GRAFICOS.get(vista, [])]
 
 
 COLUMNAS = {
@@ -157,8 +181,18 @@ COLUMNAS = {
         ("id", "ID"), ("fecha_hora", "Fecha y hora"), ("casa", "Casa"), ("origen", "Origen"),
         ("telefono", "Teléfono"), ("usuario", "Usuario"), ("detalle", "Detalle del intento"), ("motivo", "Motivo"),
     ],
+    "busquedas": [
+        ("id", "ID"), ("fecha_hora", "Fecha y hora"), ("usuario", "Guardia"), ("casa", "Casa buscada"),
+        ("casa_encontrada", "Casa encontrada"), ("resultado", "Resultado"), ("coincidencias", "Coincidencias"),
+    ],
 }
-HOJAS = {"visitas": "Visitas", "movimientos": "Movimientos", "bloqueos": "Bloqueos"}
+HOJAS = {"visitas": "Visitas", "movimientos": "Movimientos", "bloqueos": "Bloqueos", "busquedas": "Búsquedas de garita"}
+ETIQUETA_EXPORT = {"PRE_AUTORIZADO": "AUTORIZADO", "NO_AL_DIA": "CASA NO AL DÍA", "NO_EXISTE": "NO EXISTE",
+                   "ENCONTRADA": "ENCONTRADA", "VARIAS": "VARIAS COINCIDENCIAS"}
+
+
+def _valor_export(k: str, v):
+    return ETIQUETA_EXPORT.get(v, v) if k in ("estado", "resultado") else v
 COLUMNAS_FECHA = {"fecha_hora", "hora_ingreso", "hora_salida", "hora_respuesta"}
 ANCHOS = {"casa": 18, "nombre_visitante": 26, "observaciones": 30, "transcripcion": 60,
           "autorizado_por": 28, "detalle": 50}
@@ -179,7 +213,7 @@ def api_reporte_csv(vista: str = "visitas", desde: Optional[str] = None, hasta: 
     w = csv.writer(buf)
     w.writerow([titulo for _, titulo in cols])
     for f in filas:
-        w.writerow([_celda_segura(f.get(k)) for k, _ in cols])
+        w.writerow([_celda_segura(_valor_export(k, f.get(k))) for k, _ in cols])
     nombre = f"bitacora_{vista}_{desde or 'hoy'}_{hasta or 'hoy'}.csv"
     return Response(
         content="﻿" + buf.getvalue(),  # BOM para que Excel respete tildes y ñ
@@ -204,7 +238,7 @@ def api_reporte_xlsx(vista: str = "visitas", desde: Optional[str] = None, hasta:
     for f in filas:
         valores = []
         for k, _ in cols:
-            v = f.get(k)
+            v = _valor_export(k, f.get(k))
             if k in COLUMNAS_FECHA and v:
                 try:
                     v = datetime.fromisoformat(v)  # fecha real de Excel: se puede ordenar y filtrar

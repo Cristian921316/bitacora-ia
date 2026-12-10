@@ -26,7 +26,7 @@ def test_anuncio_por_texto_y_audio_por_whatsapp(admin, guardia, wsp):
     visitas = admin.get("/api/accesos").json()
     assert {v["casa"] for v in visitas} == {CASA}                       # la casa sale del residente, no de la IA
     assert {v["origen"] for v in visitas} == {"whatsapp"}
-    assert "Pre-autorizado" in wsp[0][1]
+    assert "Autorizado en Casa" in wsp[0][1]
     # número no registrado, mensaje sin visita, tipo no soportado, token
     texto(admin, "593900000000", "viene Ana")
     assert "no está registrado" in wsp[-1][1]

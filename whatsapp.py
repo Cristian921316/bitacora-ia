@@ -21,6 +21,16 @@ async def enviar_texto(numero: str, texto: str) -> None:
         resp.raise_for_status()
 
 
+async def enviar_imagen(numero: str, png: bytes, pie: str = "") -> None:
+    """Envía una imagen PNG (Whapi la recibe en base64 dentro de `media`)."""
+    import base64
+    media = "data:image/png;name=grafico.png;base64," + base64.b64encode(png).decode()
+    async with httpx.AsyncClient(timeout=60) as http:
+        resp = await http.post(f"{config.WHAPI_URL}/messages/image",
+                               json={"to": solo_digitos(numero), "media": media, "caption": pie}, headers=_cabeceras())
+        resp.raise_for_status()
+
+
 async def descargar_audio(voz: dict) -> bytes:
     """Devuelve los bytes de una nota de voz recibida (formato ogg/opus)."""
     async with httpx.AsyncClient(timeout=60, follow_redirects=True) as http:
