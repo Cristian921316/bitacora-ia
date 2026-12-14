@@ -48,10 +48,16 @@
       <div id="pNoRec" class="hidden">
         <h3 class="text-sm font-semibold text-amber-300 mb-2">Filas del archivo que no coinciden con ninguna casa registrada (<span id="pNoRecN"></span>)</h3>
         <div class="max-h-60 overflow-auto rounded-lg border border-slate-700">
-          <table class="w-full text-sm"><thead class="bg-slate-900 text-slate-400 text-xs"><tr><th class="text-left px-3 py-2">Fila</th><th class="text-left px-3 py-2">Texto</th><th class="text-left px-3 py-2">¿Quisiste decir?</th></tr></thead>
+          <table class="w-full text-sm"><thead class="bg-slate-900 text-slate-400 text-xs"><tr><th class="text-left px-3 py-2">Fila</th><th class="text-left px-3 py-2">Código / casa</th><th class="text-left px-3 py-2">Nombre en el archivo</th><th class="text-left px-3 py-2">¿Quisiste decir?</th></tr></thead>
           <tbody id="pNoRecBody"></tbody></table>
         </div>
-        <p class="text-xs text-slate-400 mt-1">Esas casas no se tocan por el archivo: si eran casas al día, quedarán en impago. Corrige el Excel y vuelve a revisarlo antes de aplicar.</p>
+        <p class="text-xs text-slate-400 mt-1">Estas filas NO ponen al día a ninguna casa: si eran casas al día, quedarán en impago. Corrige el código en el Excel y vuelve a revisarlo, o aplica el corte y pon esas casas al día a mano en Residentes.</p>
+      </div>
+      <div id="pOmit" class="hidden">
+        <h3 class="text-sm font-semibold text-slate-300 mb-2">Filas omitidas, no son casas (<span id="pOmitN"></span>)</h3>
+        <div class="max-h-40 overflow-auto rounded-lg border border-slate-700">
+          <table class="w-full text-sm"><tbody id="pOmitBody"></tbody></table>
+        </div>
       </div>
       <div class="rounded-lg border border-red-700 bg-red-950/40 p-3 space-y-2">
         <p class="text-sm text-red-200">⚠️ <b>Una vez aplicado el corte <span id="pPeriodo2"></span> NO se podrá volver a subir.</b>
@@ -152,7 +158,10 @@ $('btnRevisar').onclick = async () => {
     $('pNoRec').classList.toggle('hidden', !d.total_no_reconocidas);
     $('pNoRecN').textContent = d.total_no_reconocidas;
     $('pNoRecBody').innerHTML = d.no_reconocidas.map(n => `<tr class="border-t border-slate-700"><td class="px-3 py-1.5">${n.fila}</td>
-      <td class="px-3 py-1.5">${esc(n.texto)}</td><td class="px-3 py-1.5 text-slate-400">${esc(n.sugerencia || '—')}</td></tr>`).join('');
+      <td class="px-3 py-1.5">${esc(n.texto)}</td><td class="px-3 py-1.5 text-slate-400">${esc(n.nombre || '—')}</td><td class="px-3 py-1.5 text-slate-400">${esc(n.sugerencia || '—')}</td></tr>`).join('');
+    $('pOmit').classList.toggle('hidden', !d.total_omitidas);
+    $('pOmitN').textContent = d.total_omitidas;
+    $('pOmitBody').innerHTML = d.omitidas.map(n => `<tr class="border-t border-slate-700"><td class="px-3 py-1.5">${n.fila}</td><td class="px-3 py-1.5">${esc(n.texto)}</td><td class="px-3 py-1.5 text-slate-400">${esc(n.motivo)}</td></tr>`).join('');
     window.__puede = d.puede_aplicar; $('confirmar').checked = false; $('btnAplicar').disabled = true;
     $('previa').classList.remove('hidden');
     $('previa').scrollIntoView({ behavior: 'smooth' });

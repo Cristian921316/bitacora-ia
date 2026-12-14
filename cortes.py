@@ -75,15 +75,28 @@ def _encabezado(c: str) -> str:
     return "".join(x for x in c if not unicodedata.combining(x))
 
 
-def leer_excel(contenido: bytes) -> List[Tuple[int, str]]:
-    """Devuelve [(número de fila, texto de la casa)] leyendo las columnas Mz, Villa y Dpto (o una sola columna Casa)."""
+def desde_facturacion(codigo: str) -> str:
+    """Convierte el código del sistema de facturación («MZ01.V01», «MZ18 BL.04-05 DPT.1A») a texto de casa («MZ 01 VILLA 01»…)."""
+    c = codigo.upper().strip().rstrip(".")
+    c = re.sub(r"^MZ\s*(\d)", r"MZ \1", c)
+    return re.sub(r"\.?V(\d)", r" VILLA \1", c)
+
+
+def _es_local_comercial(codigo: str) -> bool:
+    return bool(re.match(r"^\s*LC\b", codigo, re.I))
+
+
+def leer_excel(contenido: bytes) -> tuple:
+    """Devuelve ([(fila, texto de la casa)], [filas omitidas]).
+    Acepta la plantilla (columnas Mz, Villa y Dpto, o una sola columna Casa) y el Excel del sistema de facturación
+    (columna «codigocliente», con «name» opcional). En el formato de facturación los locales comerciales (LC …) se omiten."""
     try:
         wb = load_workbook(io.BytesIO(contenido), read_only=True, data_only=True)
         hoja = wb[wb.sheetnames[0]] if "Corte" not in wb.sheetnames else wb["Corte"]
         filas = list(hoja.iter_rows(values_only=True, max_row=MAX_FILAS + 20))
     except Exception:
         raise HTTPException(400, "No se pudo leer el archivo. Debe ser un Excel .xlsx (usa la plantilla).")
-    col_mz = col_villa = col_dpto = col_casa = None
+    col_mz = col_villa = col_dpto = col_casa = col_cod = col_nombre = None
     inicio = None
     for i, f in enumerate(filas[:15]):
         nombres = [_encabezado(_celda(c)) for c in f]
@@ -96,17 +109,32 @@ def leer_excel(contenido: bytes) -> List[Tuple[int, str]]:
                 col_dpto = j
             elif n == "casa":
                 col_casa = j
-        if (col_mz is not None and col_villa is not None) or col_casa is not None:
+            elif n in ("codigocliente", "codigo cliente", "codigo_cliente", "codigo"):
+                col_cod = j
+            elif n in ("name", "nombre", "cliente"):
+                col_nombre = j
+        if (col_mz is not None and col_villa is not None) or col_casa is not None or col_cod is not None:
             inicio = i + 1
             break
-        col_mz = col_villa = col_dpto = col_casa = None
+        col_mz = col_villa = col_dpto = col_casa = col_cod = col_nombre = None
     if inicio is None:
-        raise HTTPException(400, "No se encontraron las columnas «Mz» y «Villa» en el archivo. Descarga la plantilla y úsala.")
+        raise HTTPException(400, "No se encontraron las columnas «Mz» y «Villa» (ni «codigocliente») en el archivo. "
+                                 "Descarga la plantilla y úsala.")
     salida = []
+    omitidas: List[dict] = []
+    nombres_fila: Dict[int, Tuple[str, str]] = {}
     for n, f in enumerate(filas[inicio:], start=inicio + 1):
         def val(j):
             return _celda(f[j]) if j is not None and j < len(f) else ""
-        if col_mz is not None and col_villa is not None:
+        if col_cod is not None and not (col_mz is not None and col_villa is not None):
+            codigo = val(col_cod)
+            if not codigo:
+                continue
+            if _es_local_comercial(codigo):
+                omitidas.append({"fila": n, "texto": codigo, "motivo": "Local comercial (se omite)"})
+                continue
+            texto = desde_facturacion(codigo)
+        elif col_mz is not None and col_villa is not None:
             mz, villa, dpto = val(col_mz), val(col_villa), val(col_dpto)
             if not (mz or villa or dpto):
                 continue
@@ -121,9 +149,11 @@ def leer_excel(contenido: bytes) -> List[Tuple[int, str]]:
             if not texto:
                 continue
         salida.append((n, texto))
+        if col_cod is not None and col_nombre is not None:
+            nombres_fila[n] = (val(col_nombre), val(col_cod))
     if len(salida) > MAX_FILAS:
         raise HTTPException(400, f"El archivo tiene demasiadas filas (máximo {MAX_FILAS}).")
-    return salida
+    return salida, omitidas, nombres_fila
 
 
 def analizar(conn, anio: int, mes: int, contenido: bytes) -> dict:
@@ -132,7 +162,7 @@ def analizar(conn, anio: int, mes: int, contenido: bytes) -> dict:
     if conn.execute(select(cortes.c.id).where(cortes.c.periodo == periodo)).first():
         raise HTTPException(409, f"El corte {periodo} ya fue registrado y no se puede volver a subir. "
                                  "Si hay que corregir algo, edita cada casa manualmente en Residentes.")
-    filas_excel = leer_excel(contenido)
+    filas_excel, omitidas, nombres_fila = leer_excel(contenido)
     todas = [fila(c) for c in conn.execute(select(casas)).all()]
     indice: Dict[str, List[str]] = {}
     for c in todas:
@@ -145,17 +175,24 @@ def analizar(conn, anio: int, mes: int, contenido: bytes) -> dict:
     for n, texto in filas_excel:
         claves = indice.get(canon(texto)) if canon(texto) else None
         if not claves:
-            no_rec.append({"fila": n, "texto": texto})
+            item = {"fila": n, "texto": nombres_fila.get(n, ("", texto))[1] or texto, "_cmp": texto}
+            if n in nombres_fila and nombres_fila[n][0]:
+                item["nombre"] = nombres_fila[n][0]
+            no_rec.append(item)
             continue
         k = tuple(claves)
         if k in vistas:
             repetidas += 1
         vistas.add(k)
         reconocidas.update(claves)
+    for item in no_rec:
+        item.setdefault("_cmp", item["texto"])
     for item in no_rec[:50]:
-        cerca = difflib.get_close_matches(item["texto"].lower(), list(textos.values()), n=1, cutoff=0.6)
+        cerca = difflib.get_close_matches(item["_cmp"].lower(), list(textos.values()), n=1, cutoff=0.6)
         if cerca:
             item["sugerencia"] = next(c for c, t in textos.items() if t == cerca[0])
+    for item in no_rec:
+        item.pop("_cmp", None)
     previos = {c["clave"]: bool(c["al_dia"]) for c in todas}
     ultimo = conn.execute(select(cortes.c.anio, cortes.c.mes).order_by(cortes.c.anio.desc(), cortes.c.mes.desc()).limit(1)).first()
     modifica = ultimo is None or (anio, mes) > (ultimo.anio, ultimo.mes)
@@ -169,6 +206,7 @@ def analizar(conn, anio: int, mes: int, contenido: bytes) -> dict:
         "pasan_a_al_dia": sum(1 for k, v in previos.items() if not v and k in reconocidas),
         "no_reconocidas": no_rec[:200], "total_no_reconocidas": len(no_rec),
         "repetidas": repetidas,
+        "omitidas": omitidas[:200], "total_omitidas": len(omitidas),
         "modifica_estado": modifica,
         "ultimo_corte": nombre_periodo(ultimo.anio, ultimo.mes) if ultimo else None,
         "puede_aplicar": bool(reconocidas),

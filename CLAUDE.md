@@ -32,7 +32,7 @@ del residente por WhatsApp, reportes en Excel, login con 2 roles y estado de pag
 | `reportes.py` | Reportes (solo ADMIN): pantalla, CSV y Excel |
 | `static/` | Pantallas HTML (Tailwind CDN + JS); `static/assets/nav.js` = menú según el rol |
 | `scripts/migrar_a_postgres.py` | Copia los datos de SQLite a PostgreSQL |
-| `tests/` | 125 pruebas automáticas (`pytest`, SQLite) |
+| `tests/` | 128 pruebas automáticas (`pytest`, SQLite) |
 
 ## Cómo correrlo
 ```bash
@@ -64,6 +64,7 @@ Pruebas: `pip install -r requirements-dev.txt && pytest`.
   → casilla de confirmación → aplicar. **Cada mes se sube una sola vez** (409 si repite; la corrección es manual en Residentes). Un archivo sin ninguna
   casa reconocida no se aplica. Solo el corte más reciente cambia el estado actual; un mes anterior al último queda solo en el historial.
   Antes de aplicar la app hace un respaldo SQLite en `backups/` junto a la base. Las casas se comparan con `cortes.canon()` (ignora Mz/Villa/BL/DPT, ceros y mayúsculas).
+  También acepta el Excel del sistema de facturación (columnas `name` + `codigocliente`: `MZ01.V01`, `MZ18 BL.04-05 DPT.1A`); las filas `LC …` (locales comerciales) se omiten y se listan aparte; las no reconocidas salen con el nombre del archivo para corregirlas o ponerlas al día a mano.
   En «Residentes» el estado de una casa cambiada por corte muestra «Corte Nov2026» como autor.
 - Pendiente: historial de quién cambió a mano el estado de cada casa.
 

@@ -146,3 +146,24 @@ def test_archivo_invalido_o_sin_columnas(admin):
     assert r.status_code == 400
     assert previa(admin, [("1", "2")], encabezado=("A", "B")).status_code == 400
     assert previa(admin, [], anio=2026, mes=13).status_code == 400
+
+
+def test_excel_del_sistema_de_facturacion(admin):
+    """Columnas name + codigocliente: MZ18.V03, bloques con DPT, locales comerciales omitidos y no reconocidas con nombre."""
+    preparar(admin)
+    filas = [("PEREZ ANA", "MZ18.V03"), ("LOPEZ LUIS", "MZ18 BL.04-05 DPT.1A"), ("CARRION JUAN", "MZ02.V05"),
+             ("FARMACIA", "LC FARMACIA 03"), ("SIN CASA", "MZ99.V99."), ("", "")]
+    r = previa(admin, filas, encabezado=("name", "codigocliente"))
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["quedan_al_dia"] == 3 and d["quedan_impago"] == 1
+    assert d["total_omitidas"] == 1 and d["omitidas"][0]["texto"] == "LC FARMACIA 03"
+    assert d["total_no_reconocidas"] == 1
+    nr = d["no_reconocidas"][0]
+    assert nr["texto"] == "MZ99.V99." and nr["nombre"] == "SIN CASA"
+    # aplicar: el local comercial no cuenta como no reconocida y las casas quedan bien
+    ok = admin.post("/api/cortes", data={"anio": 2026, "mes": 11, "confirmar": "1"},
+                    files={"archivo": ("f.xlsx", excel(filas, encabezado=("name", "codigocliente")))})
+    assert ok.status_code == 200, ok.text
+    p = pagos(admin)
+    assert p["Mz 18 Villa 03"] and p["Mz 18 Villa BL.04-05 DPT.1A"] and p["Mz 2 Villa 5"] and not p["Mz 2 Villa 6"]
