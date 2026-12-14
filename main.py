@@ -26,7 +26,7 @@ import graficos
 import parametros
 import whatsapp
 from auth import pagina, solo_admin, usuario_actual, usuario_ws
-from db import (accesos, ahora_iso, asegurar_casa, busquedas_garita, casa_al_dia, casas, clave_casa, con_telefono, engine, fila, init_db, telefonos_de,
+from db import (accesos, ahora_iso, asegurar_casa, busquedas_garita, casa_al_dia, casas, clave_casa, con_telefono, engine, fila, init_db, quitar_casas_sin_residentes, telefonos_de,
                 movimientos, registrar_bloqueo, residentes)
 from cortes import router as cortes_router
 from exportar import router as exportar_router
@@ -505,6 +505,7 @@ def editar_residente(rid: int, datos: ResidentePatch, _: dict = Depends(solo_adm
             conn.execute(update(residentes).where(residentes.c.id == rid).values(**cambios))
             if "casa" in cambios:
                 asegurar_casa(conn, cambios["casa"])
+                quitar_casas_sin_residentes(conn)      # si nadie más vive en la casa anterior, desaparece
             nuevo = fila(conn.execute(select(residentes).where(residentes.c.id == rid)).first())
             pagos = {c.clave: c for c in conn.execute(select(casas)).all()}
     except IntegrityError:
@@ -516,6 +517,8 @@ def editar_residente(rid: int, datos: ResidentePatch, _: dict = Depends(solo_adm
 def borrar_residente(rid: int, _: dict = Depends(solo_admin)):
     with engine.begin() as conn:
         r = conn.execute(delete(residentes).where(residentes.c.id == rid))
+        if r.rowcount:
+            quitar_casas_sin_residentes(conn)
     if r.rowcount == 0:
         raise HTTPException(404, "Residente no encontrado")
     return {"borrado": rid}

@@ -167,3 +167,19 @@ def test_excel_del_sistema_de_facturacion(admin):
     assert ok.status_code == 200, ok.text
     p = pagos(admin)
     assert p["Mz 18 Villa 03"] and p["Mz 18 Villa BL.04-05 DPT.1A"] and p["Mz 2 Villa 5"] and not p["Mz 2 Villa 6"]
+
+
+def test_casa_sin_residentes_desaparece_al_editar_o_borrar(admin):
+    """Una casa sin residente no puede existir: al mover o borrar al último residente se limpia la tabla de casas."""
+    a = registrar(admin, "0988391178", "Mz 6 Villa 23", "A")
+    b = registrar(admin, "0977777777", "Mz 2 Villa 5", "B")
+    ids = {r["nombre"]: r["id"] for r in admin.get("/api/residentes").json()}
+    assert admin.patch(f"/api/residentes/{ids['A']}", json={"casa": "Mz 06 Villa 23"}).status_code == 200
+    assert sorted(pagos(admin)) == ["Mz 06 Villa 23", "Mz 2 Villa 5"]
+    from sqlalchemy import select
+    from db import casas, engine
+    with engine.connect() as c:
+        assert sorted(r.casa for r in c.execute(select(casas)).all()) == ["Mz 06 Villa 23", "Mz 2 Villa 5"]
+    assert admin.delete(f"/api/residentes/{ids['B']}").status_code == 200
+    with engine.connect() as c:
+        assert [r.casa for r in c.execute(select(casas)).all()] == ["Mz 06 Villa 23"]

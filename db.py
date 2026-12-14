@@ -8,7 +8,7 @@ from typing import Optional
 
 from sqlalchemy import (
     Boolean, CheckConstraint, Column, ForeignKey, Index, Integer, MetaData, String, Table, Text,
-    create_engine, event, inspect, insert, or_, select, true,
+    create_engine, delete, event, inspect, insert, or_, select, true,
 )
 
 import config
@@ -217,6 +217,20 @@ def asegurar_casa(conn, casa: str) -> None:
         return
     if conn.execute(select(casas.c.clave).where(casas.c.clave == clave)).first() is None:
         conn.execute(insert(casas).values(clave=clave, casa=" ".join(casa.split()), al_dia=True))
+
+
+def casas_sin_residentes(conn) -> list:
+    """Filas de `casas` (dicts) en las que ya no vive ningún residente registrado."""
+    con_residente = {clave_casa(r[0]) for r in conn.execute(select(residentes.c.casa)).all()}
+    return [fila(c) for c in conn.execute(select(casas)).all() if c.clave not in con_residente]
+
+
+def quitar_casas_sin_residentes(conn) -> list:
+    """Borra de `casas` las que no tienen ningún residente (una casa sin residente no puede existir). Devuelve las borradas."""
+    sobran = casas_sin_residentes(conn)
+    for c in sobran:
+        conn.execute(delete(casas).where(casas.c.clave == c["clave"]))
+    return sobran
 
 
 def casa_al_dia(conn, casa: str) -> bool:
